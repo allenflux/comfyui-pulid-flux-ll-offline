@@ -1,0 +1,15 @@
+[project]
+name = "comfyui-pulid-flux-ll-offline"
+description = "Offline-ready, memory-guarded repackaging of ComfyUI_PuLID_Flux_ll with zero startup pip/network side effects and preflight RAM/VRAM OOM guards."
+version = "1.1.5"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/allenflux/comfyui-pulid-flux-ll-offline"
+Upstream = "https://github.com/lldacing/ComfyUI_PuLID_Flux_ll"
+
+[tool.comfy]
+PublisherId = "thirdparty"
+DisplayName = "ComfyUI_PuLID_Flux_ll (Offline)"
+Icon = ""
