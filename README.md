@@ -1,51 +1,80 @@
-<h1 align="center"><img width="100%" src="docs-cn/art/header.svg" alt="PuLID Flux ll · 用参考人脸保留新场景中的人物特征"></h1>
+# PuLID Flux ll
 
-<p align="center"><a href="#catalog"><img src="docs-cn/art/catalog.svg" alt="节点索引" width="144"></a>　<a href="#install"><img src="docs-cn/art/setup.svg" alt="安装指南" width="144"></a>　<a href="https://github.com/allenflux/comfyui-workflow-checks/blob/main/workflows/078-pulid-options.json"><img src="docs-cn/art/example.svg" alt="示例工作流" width="144"></a></p>
+简体中文 · [English](README.en.md)
 
-用 PuLID 将参考人像的身份特征引入 FLUX。分别加载人脸分析和视觉编码组件，检测参考人脸后将身份条件应用到生成模型。
+## 简介
 
-## 使用示例
+用 PuLID 将参考人像的身份特征引入 FLUX。
 
-![准备角色参考图 → 加载人脸与视觉编码组件 → 提取并应用身份特征 → 采样生成新场景人像](docs-cn/art/workflow.svg)
+**主要功能**
+
+- 独立加载人脸分析模型与 EVA-CLIP 编码器
+- 用 `weight` 调整参考人脸的身份引导强度
+- 可用注意力遮罩和采样区间限定生效范围
+
+<details>
+<summary>常用参数的可选值</summary>
+
+- [Load InsightFace (PuLID Flux)](docs-cn/ports-01.md#node-5) · `provider`  
+  `CPU` · `CUDA` · `ROCM`
+
+</details>
+
+<a name="catalog"></a>
+
+[查看全部 8 个节点及接线图](docs-cn/nodes.md)
+
+## 示例
+
+<details>
+<summary>用参考人像生成新场景</summary>
+
+先加载人脸分析和视觉编码组件，确认参考图中的人物能被检测到。把提取的身份特征接入模型后，便可用提示词描述新的场景和构图。
+
+相关节点　[Load PuLID Flux Model](docs-cn/ports-01.md#node-6) · [Load InsightFace (PuLID Flux)](docs-cn/ports-01.md#node-5) · [Load Eva Clip (PuLID Flux)](docs-cn/ports-01.md#node-3) · [Apply PuLID Flux](docs-cn/ports-01.md#node-1)
+
+![用参考人像生成新场景](docs-cn/art/workflow.svg)
+
+![Load PuLID Flux Model 接线图](docs-cn/art/node-006.svg)
+
+</details>
+
+<details>
+<summary>设置人脸排序规则</summary>
+
+配置从右到左的人脸顺序，指定索引 `0` 和对齐模式 `1`。
+
+示例节点　[Pulid Flux Options](docs-cn/ports-01.md#node-8)
+
+![设置人脸排序规则](docs-cn/art/node-008.svg)
+
+</details>
+
+## ComfyUI 工作流
+
+[设置人脸排序规则 · API JSON](https://github.com/allenflux/comfyui-workflow-checks/blob/main/workflows/078-pulid-options.json)
+
+预览文本应包含 `right-left`。
 
 <a name="install"></a>
 
-## 安装与定位
+## 安装
 
-接口参考版本 **1.2.1**　·　**8** 个节点　·　部署基线 **Linux x86_64 / Python 3.12 / ComfyUI 0.48.1**
-
-配置好对应的 Registry 后，执行以下命令。`--no-deps` 会跳过依赖安装，运行时使用镜像和包内提供的依赖。
+先安装 [ComfyUI](https://github.com/Comfy-Org/ComfyUI) 和 `comfy-cli`，将 CLI 指向提供此版本的 Registry。
 
 ```bash
 comfy node install comfyui-pulid-flux-ll-offline@1.2.1 --mode local --no-deps --exit-on-fail
 ```
 
-重启 ComfyUI 后，在画布上双击并搜索 **Apply PuLID Flux**。导入 API 工作流时，用下表中的 `class_type` 核对节点标识。
+`--no-deps` 会跳过依赖安装，运行时使用镜像和包中已有的依赖。重启 ComfyUI 后，双击画布搜索 `Apply PuLID Flux`。
 
-<a name="catalog"></a>
+参考环境为 Linux x86_64、Python 3.12 和 ComfyUI 0.48.1。
 
-## 节点索引
+---
 
-点击节点名查看接线图。实线表示必填输入或输出，虚线表示可选输入。`COMBO` 表示下拉选择。端口较多时，图中每组展示前四项，完整顺序见图下方的表格。
-
-| 节点接线图 | 工作流 class_type | 必填 / 可选 | 输出类型 |
-|:---|:---|---:|:---|
-| [Apply PuLID Flux](docs-cn/ports-01.md#node-1) | `ApplyPulidFlux` | 8 / 2 | `MODEL` |
-| [Fix PuLID Flux Patch](docs-cn/ports-01.md#node-2) | `FixPulidFluxPatch` | 1 / 0 | `MODEL` |
-| [Load Eva Clip (PuLID Flux)](docs-cn/ports-01.md#node-3) | `PulidFluxEvaClipLoader` | 0 / 0 | `EVA_CLIP` |
-| [Load FaceNet (PuLID Flux)](docs-cn/ports-01.md#node-4) | `PulidFluxFaceNetLoader` | 1 / 0 | `FACEANALYSIS` |
-| [Load InsightFace (PuLID Flux)](docs-cn/ports-01.md#node-5) | `PulidFluxInsightFaceLoader` | 1 / 0 | `FACEANALYSIS` |
-| [Load PuLID Flux Model](docs-cn/ports-01.md#node-6) | `PulidFluxModelLoader` | 1 / 0 | `PULIDFLUX` |
-| [Pulid Flux Face Detector](docs-cn/ports-01.md#node-7) | `PulidFluxFaceDetector` | 3 / 0 | `IMAGE` |
-| [Pulid Flux Options](docs-cn/ports-01.md#node-8) | `PulidFluxOptions` | 3 / 0 | `OPTIONS` |
-
-## 参考资料
-
-[打包说明](PACKAGING.md)　 / 　[许可协议](LICENSE)　 / 　[原版说明](#original)
+[打包说明](PACKAGING.md) · [许可协议](LICENSE)
 
 <a name="original"></a>
-
-## 原版说明
 
 <details>
 <summary>展开查看原有文档、来源与版本说明</summary>
