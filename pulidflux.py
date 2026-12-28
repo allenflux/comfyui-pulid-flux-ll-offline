@@ -1,3 +1,4 @@
+# Modified for offline deployment by allenflux
 
 # [comfyui-offline] 运行前内存预检与离线安全辅助加载
 def _load_offline_mem_helper():
@@ -13,25 +14,19 @@ def _load_offline_mem_helper():
     return _m
 _om = _load_offline_mem_helper()
 import types
-import zipfile
 
-import cv2
+from ._offline_cv2 import cv2
 import torch
-from insightface.utils.download import download_file
-from insightface.utils.storage import BASE_REPO_URL
-from insightface.utils import face_align
 from torch import nn
 from torchvision import transforms
 from torchvision.transforms import functional
 import os
 import logging
 import folder_paths
+from . import _offline_models as assets
 import comfy
-from insightface.app import FaceAnalysis
-from .face_restoration_helper import FaceRestoreHelper, get_face_by_index, draw_on
 
 from comfy import model_management
-from .eva_clip.constants import OPENAI_DATASET_MEAN, OPENAI_DATASET_STD
 from .encoders_flux import IDFormer, PerceiverAttentionCA
 
 from .PulidFluxHook import pulid_forward_orig, set_model_dit_patch_replace, pulid_enter, pulid_patch_double_blocks_after
@@ -40,7 +35,6 @@ from .patch_util import PatchKeys, add_model_patch_option, set_model_patch
 # facenet implementation
 import numpy as np
 from PIL import Image
-from facenet_pytorch import MTCNN, InceptionResnetV1
 def tensor2pil(image):
     return Image.fromarray(np.clip(255. * image.cpu().numpy().squeeze(), 0, 255).astype(np.uint8))
 
@@ -141,7 +135,7 @@ class PulidFluxModelLoader:
     CATEGORY = "pulid"
 
     def load_model(self, pulid_file):
-        model_path = folder_paths.get_full_path("pulid", pulid_file)
+        model_path = assets.checkpoint(pulid_file)
 
         # Also initialize the model, takes longer to load but then it doesn't have to be done every time you change parameters in the apply node
         offload_device = model_management.unet_offload_device()
@@ -150,35 +144,12 @@ class PulidFluxModelLoader:
         model = PulidFluxModel()
 
         logging.info("Loading PuLID-Flux model.")
-        _om.guarded_hf_call(model.from_pretrained, path=model_path)
+        model.from_pretrained(path=model_path)
 
         model_patcher = comfy.model_patcher.ModelPatcher(model, load_device=load_device, offload_device=offload_device)
         del model
 
         return (model_patcher,)
-
-def download_insightface_model(sub_dir, name, force=False, root='~/.insightface'):
-    # Copied and modified from insightface.utils.storage.download
-    # Solve https://github.com/deepinsight/insightface/issues/2711
-    _root = os.path.expanduser(root)
-    dir_path = os.path.join(_root, sub_dir, name)
-    if os.path.exists(dir_path) and not force:
-        return dir_path
-    print('download_path:', dir_path)
-    zip_file_path = os.path.join(_root, sub_dir, name + '.zip')
-    model_url = "%s/%s.zip"%(BASE_REPO_URL, name)
-    download_file(model_url,
-             path=zip_file_path,
-             overwrite=True)
-    if not os.path.exists(dir_path):
-        os.makedirs(dir_path)
-
-    # zip file has contains ${name}
-    real_dir_path = os.path.join(_root, sub_dir)
-    with zipfile.ZipFile(zip_file_path) as zf:
-        zf.extractall(real_dir_path)
-    #os.remove(zip_file_path)
-    return dir_path
 
 class PulidFluxInsightFaceLoader:
     @classmethod
@@ -194,12 +165,8 @@ class PulidFluxInsightFaceLoader:
     CATEGORY = "pulid"
 
     def load_insightface(self, provider):
-        name = "antelopev2"
-        download_insightface_model("models", name, root=INSIGHTFACE_DIR)
-        model = FaceAnalysis(name=name, root=INSIGHTFACE_DIR, providers=[provider + 'ExecutionProvider', ]) # alternative to buffalo_l
-        model.prepare(ctx_id=0, det_size=(640, 640))
+        return (assets.insightface(INSIGHTFACE_DIR, provider),)
 
-        return (model,)
 
 class PulidFluxEvaClipLoader:
     @classmethod
@@ -213,15 +180,7 @@ class PulidFluxEvaClipLoader:
     CATEGORY = "pulid"
 
     def load_eva_clip(self):
-        from .eva_clip.factory import create_model_and_transforms
-
-        clip_file_path = folder_paths.get_full_path("text_encoders", 'EVA02_CLIP_L_336_psz14_s6B.pt')
-        if clip_file_path is None:
-            clip_dir = os.path.join(folder_paths.models_dir, "clip")
-        else:
-            clip_dir = os.path.dirname(clip_file_path)
-        model, _, _ = create_model_and_transforms('EVA02-CLIP-L-14-336', 'eva_clip', force_custom_clip=True, local_dir=clip_dir)
-
+        model, OPENAI_DATASET_MEAN, OPENAI_DATASET_STD = assets.eva_model()
         model = model.visual
 
         eva_transform_mean = getattr(model, 'image_mean', OPENAI_DATASET_MEAN)
@@ -261,6 +220,13 @@ class ApplyPulidFlux:
     CATEGORY = "pulid"
 
     def apply_pulid_flux(self, model, pulid_flux, eva_clip, face_analysis, image, weight, start_at, end_at, attn_mask=None, options={}, unique_id=None):
+        assets.face_assets(FACEXLIB_DIR)
+        try:
+            from .face_restoration_helper import FaceRestoreHelper, get_face_by_index, draw_on
+            if options.get('input_faces_align_mode', 1) == 1:
+                from insightface.utils import face_align
+        except (ImportError,OSError) as exc:
+            raise RuntimeError(f"PuLID Flux 缺少 {exc}，请离线提供 facexlib 与所选对齐方式需要的 insightface。") from exc
         model = model.clone()
 
         device = comfy.model_management.get_torch_device()
@@ -517,6 +483,15 @@ class PulidFluxFaceDetector:
     OUTPUT_IS_LIST = (True, True, True,)
 
     def execute(self, face_analysis, image, options):
+        if options.get("input_faces_align_mode", 1) == 0:
+            assets.face_assets(FACEXLIB_DIR)
+        try:
+            from .face_restoration_helper import FaceRestoreHelper, get_face_by_index, draw_on
+            if options.get('input_faces_align_mode', 1) == 1:
+                from insightface.utils import face_align
+        except (ImportError,OSError) as exc:
+            raise RuntimeError(f"PuLID Flux 缺少 {exc}，请离线提供 facexlib 与所选对齐方式需要的 insightface。") from exc
+
 
         device = comfy.model_management.get_torch_device()
 
@@ -676,6 +651,17 @@ RESNET_CACHE = {}
 
 def get_models(device: torch.device):
     """Lazy-load / cache MTCNN + InceptionResnetV1 for the chosen device."""
+    file = "20180402-114759-vggface2.pt"
+    path = os.path.join(folder_paths.models_dir,"facenet",file)
+    if not os.path.isfile(path):
+        path = os.path.join(torch.hub.get_dir(),"checkpoints",file)
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"PulidFluxFaceNetLoader 请提供本地权重 models/facenet/{file} 或 {path}。")
+    assets.required(path, "FaceNet")
+    try:
+        from facenet_pytorch import MTCNN, InceptionResnetV1
+    except (ImportError,OSError) as exc:
+        raise RuntimeError(f"PulidFluxFaceNetLoader 缺少 {exc}，请离线提供匹配当前 Torch 的 facenet-pytorch。") from exc
     if device not in MTCNN_CACHE:
         MTCNN_CACHE[device] = MTCNN(
             image_size=160, 
@@ -685,11 +671,10 @@ def get_models(device: torch.device):
             device=device
         )
     if device not in RESNET_CACHE:
-        RESNET_CACHE[device] = (
-            InceptionResnetV1(pretrained='vggface2')
-            .eval()
-            .to(device)
-        )
+        network = InceptionResnetV1(pretrained=None)
+        network.logits = nn.Linear(512, 8631)
+        network.load_state_dict(torch.load(path,map_location="cpu",weights_only=True),strict=True)
+        RESNET_CACHE[device] = network.eval().to(device)
     return MTCNN_CACHE[device], RESNET_CACHE[device]
 
 # ──────────────────────── 3. Face Info compatibility class ─────────────────────────
